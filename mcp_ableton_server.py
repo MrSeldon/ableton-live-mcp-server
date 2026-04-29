@@ -34,7 +34,9 @@ OSC_REFERENCE = {
             "/live/song/get/back_to_arranger": {"type": "get", "args": [], "description": "Get back to arranger state"},
             "/live/song/set/back_to_arranger": {"type": "set", "args": ["state: int"], "description": "Set back to arranger"},
             "/live/song/get/current_song_time": {"type": "get", "args": [], "description": "Get current song time in beats"},
-            "/live/song/set/current_song_time": {"type": "set", "args": ["time: float"], "description": "Set song position (beats)"},
+            "/live/song/set/current_song_time": {"type": "set", "args": ["time: float"], "description": "Set song position (beats). NOTE: silently no-op while transport is stopped."},
+            "/live/song/set_or_delete_cue": {"type": "action", "args": [], "description": "Toggle arrangement locator (cue point) at current playhead position"},
+            "/live/song/get/cue_points": {"type": "get", "args": [], "description": "Get arrangement locators as alternating [name, beat, name, beat, ...]"},
             "/live/song/get/loop": {"type": "get", "args": [], "description": "Get loop enabled state"},
             "/live/song/set/loop": {"type": "set", "args": ["state: int"], "description": "Enable/disable loop"},
             "/live/song/get/loop_start": {"type": "get", "args": [], "description": "Get loop start position (beats)"},
@@ -829,6 +831,63 @@ async def set_groove_amount(amount: float) -> str:
         return f"Groove amount set to {amount}."
     except Exception as e:
         return f"Error setting groove amount: {str(e)}"
+
+
+@mcp.tool()
+async def set_cue_at_playhead() -> str:
+    """Toggle an arrangement locator (cue point) at the current playhead position.
+
+    If a cue already exists there, it's removed; otherwise a new one is created.
+    The created cue is unnamed — naming requires AbletonOSC layer work not yet shipped.
+    """
+    try:
+        client = await get_client()
+        result = await client.send_request("send_message", {"address": "/live/song/set_or_delete_cue", "args": []})
+        if result.get('status') == 'error':
+            return f"Error: {result.get('message', 'Unknown error')}"
+        return "Cue toggled at current playhead position."
+    except Exception as e:
+        return f"Error toggling cue: {str(e)}"
+
+
+@mcp.tool()
+async def get_cue_points() -> str:
+    """Return the list of arrangement locators (cue points) in the current song.
+
+    Format: alternating [name, beat, name, beat, ...].
+    """
+    try:
+        client = await get_client()
+        result = await client.send_request("send_message", {"address": "/live/song/get/cue_points", "args": []})
+        if result.get('status') == 'success':
+            data = result.get('data', [])
+            if not data:
+                return "No cue points in this song."
+            return f"Cue points: {data}"
+        return f"Error: {result.get('message', 'Unknown error')}"
+    except Exception as e:
+        return f"Error getting cue points: {str(e)}"
+
+
+@mcp.tool()
+async def set_song_position(beat: float) -> str:
+    """Move the playhead to a specific beat position in the arrangement.
+
+    CONSTRAINT: silently no-op while transport is stopped. Caller is responsible
+    for engaging playback before calling. Beat is a float (e.g. 192.0 for bar 49
+    at 4/4 with bar 1 at beat 0).
+
+    Args:
+        beat: Target position in beats from song start
+    """
+    try:
+        client = await get_client()
+        result = await client.send_request("send_message", {"address": "/live/song/set/current_song_time", "args": [beat]})
+        if result.get('status') == 'error':
+            return f"Error: {result.get('message', 'Unknown error')}"
+        return f"Song position set to beat {beat}."
+    except Exception as e:
+        return f"Error setting song position: {str(e)}"
 
 
 # =============================================================================
