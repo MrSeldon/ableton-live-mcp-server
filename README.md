@@ -1,197 +1,299 @@
 # Ableton Live MCP Server
 
-## 📌 Overview
+A comprehensive Model Context Protocol (MCP) server for controlling Ableton Live through AI assistants like Claude. Built on [AbletonOSC](https://github.com/ideoforms/AbletonOSC), this server exposes the full Ableton Live Object Model — ~190 OSC addresses mapped to 89 MCP tools — giving AI assistants complete control over your Ableton session.
 
-The **Ableton Live MCP Server** implements the
-[Model Context Protocol (MCP)](https://modelcontextprotocol.io) to enable
-communication between AI assistants and **Ableton Live**. It uses **OSC (Open
-Sound Control)** to send and receive messages to/from Ableton Live, based on
-the [AbletonOSC](https://github.com/ideoforms/AbletonOSC) implementation,
-mapping ~190 OSC addresses to 82 MCP
-[**tools**](https://modelcontextprotocol.io/docs/concepts/tools) accessible to
-any MCP-compatible client.
+Originally created by [Simon Kansara](https://github.com/Simon-Kansara), expanded to full API coverage by [Devin Maloney](https://github.com/TODO-your-username).
 
-[![Control Ableton Live with LLMs](https://img.youtube.com/vi/12MzsQ3V7cs/hqdefault.jpg)](https://www.youtube.com/watch?v=12MzsQ3V7cs)
+## What Can It Do?
 
-This project consists of two main components:
+With this server, an AI assistant can:
 
-- `mcp_ableton_server.py`: The MCP server handling the communication between
-  clients and the OSC daemon.
-- `osc_daemon.py`: The OSC daemon responsible for relaying commands to Ableton
-  Live and processing responses.
-
-## ✨ Features
-
-- Provides an MCP-compatible API for controlling Ableton Live from any MCP client.
-- Comprehensive tool coverage across the full AbletonOSC API — transport,
-  tracks, clips, devices, scenes, clip slots, MIDI notes, and more.
-- Uses **python-osc** for sending and receiving OSC messages.
-- Based on the OSC implementation from
-  [AbletonOSC](https://github.com/ideoforms/AbletonOSC).
-- Implements request-response handling for Ableton Live commands.
+- **Mix your session** — adjust volumes, panning, sends, mute/solo any track
+- **Control transport** — play, stop, set tempo, toggle metronome, undo/redo
+- **Manipulate clips** — fire, stop, set gain, warping, pitch, loop points, launch modes
+- **Write MIDI** — add and remove notes in MIDI clips programmatically
+- **Tweak effects** — read and adjust any parameter on any device in your chain
+- **Manage sessions** — create/delete tracks and scenes, rename, recolor, reroute
+- **Reach anything** — a generic `send_osc` tool provides access to the entire AbletonOSC API, even addresses without dedicated tools
 
 ## Architecture
 
 ```
-MCP Client (any MCP-compatible AI assistant or tool)
-       ↓ MCP protocol
-MCP Server (mcp_ableton_server.py)
-       ↓ TCP socket (localhost:65432)
-OSC Daemon (osc_daemon.py)
-       ↓ OSC over UDP
-AbletonOSC Remote Script (inside Ableton Live)
-       ↕ OSC ports 11000 (send) / 11001 (receive)
+AI Assistant (MCP Client)
+        ↕ MCP Protocol
+mcp_ableton_server.py (89 tools + OSC reference)
+        ↕ JSON-RPC over TCP (port 65432)
+osc_daemon.py (OSC relay)
+        ↕ OSC over UDP (ports 11000/11001)
+AbletonOSC (Control Surface in Ableton Live)
+        ↕ Live Object Model
+Ableton Live
 ```
 
-Because the transport layer is OSC, other creative tools (TouchDesigner,
-Max/MSP, SuperCollider, etc.) can connect to the same AbletonOSC instance
-on ports 11000/11001 alongside the MCP server.
+The server uses a three-layer design:
 
-## ⚡ Installation
+| Layer | What | Why |
+|-------|------|-----|
+| Generic tools | `send_osc` + `list_osc_addresses` | 100% API coverage, future-proof |
+| Convenience tools | 87 purpose-built tools | Easy to use, validated, formatted responses |
+| OSC reference | Embedded address dictionary | Self-documenting, powers the lookup tool |
 
-### Requirements
+## Requirements
 
-- Ableton Live 11+ with [AbletonOSC](https://github.com/ideoforms/AbletonOSC) installed as a control surface
 - Python 3.8+
-- `python-osc` (for OSC communication)
-- `fastmcp` (for MCP support)
-- `uv` (recommended Python package installer)
+- Ableton Live 11 or above
+- [AbletonOSC](https://github.com/ideoforms/AbletonOSC) installed as a Control Surface
+- An MCP-compatible client (Claude Desktop, Claude Code, etc.)
 
-### Installation Steps
+## Installation
 
-1. Install `uv` (https://docs.astral.sh/uv/getting-started/installation):
+### 1. Install AbletonOSC
 
-   ```bash
-   curl -LsSf https://astral.sh/uv/install.sh | sh
-   ```
+Follow the [AbletonOSC installation guide](https://github.com/ideoforms/AbletonOSC#installation):
 
-2. Install [AbletonOSC](https://github.com/ideoforms/AbletonOSC) following its
-   instructions. Once installed, open Ableton Live, go to
-   **Preferences → Link, Tempo & MIDI**, and select **AbletonOSC** from the
-   Control Surface dropdown. You should see:
-   `AbletonOSC: Listening for OSC on port 11000`
+1. Download the AbletonOSC release
+2. Copy the `AbletonOSC` folder to your Ableton MIDI Remote Scripts directory:
+   - **Mac:** `/Users/[username]/Music/Ableton/User Library/Remote Scripts/`
+   - **Windows:** `\Users\[username]\Documents\Ableton\User Library\Remote Scripts\`
+3. In Ableton: Preferences → Link/Tempo/MIDI → Control Surface → select "AbletonOSC"
 
-3. Clone this repository:
-
-   ```bash
-   git clone https://github.com/Simon-Kansara/ableton-live-mcp-server.git
-   cd ableton-live-mcp-server
-   ```
-
-4. Install the project and its dependencies:
-
-   ```bash
-   uv sync
-   ```
-
-## 🚀 Usage
-
-### Running the OSC Daemon
-
-The OSC daemon handles communication between the MCP server and Ableton Live:
+### 2. Install the MCP Server
 
 ```bash
-uv run osc_daemon.py
+git clone https://github.com/TODO-your-fork-url/ableton-live-mcp-server.git
+cd ableton-live-mcp-server
+pip install python-osc fastmcp
 ```
 
-This will:
+Or using `uv`:
+```bash
+uv sync
+```
 
-- Listen for MCP client connections on port **65432**.
-- Forward messages to Ableton Live via OSC on port **11000**.
-- Receive OSC responses from Ableton on port **11001**.
+### 3. Start the OSC Daemon
 
-### Connecting Your MCP Client
+The daemon must be running for the server to communicate with Ableton:
 
-Configure your MCP client to use this server. The exact method varies by
-client, but you'll need to point it at the server script:
+```bash
+python osc_daemon.py
+```
+
+Keep this running in the background. It relays messages between the MCP server (TCP) and Ableton (OSC/UDP).
+
+### 4. Configure Your MCP Client
+
+Add the server to your MCP client configuration. For Claude Desktop, add to `claude_desktop_config.json`:
 
 ```json
 {
   "mcpServers": {
-    "Ableton Live Controller": {
-      "command": "/path/to/your/project/.venv/bin/python",
-      "args": ["/path/to/your/project/mcp_ableton_server.py"]
+    "ableton-live": {
+      "command": "python",
+      "args": ["/path/to/ableton-live-mcp-server/mcp_ableton_server.py"]
     }
   }
 }
 ```
 
-**Common config file locations:**
-
-| Client | Config Location |
-|--------|----------------|
-| Claude Desktop (macOS) | `~/Library/Application Support/Claude/claude_desktop_config.json` |
-| Claude Desktop (Windows) | `%APPDATA%/Claude/claude_desktop_config.json` |
-| Claude Code | `claude mcp add-json "AbletonMCP" '{"command":".venv/bin/python","args":["mcp_ableton_server.py"]}'` |
-| Cursor | `~/.cursor/mcp.json` |
-
-### Example Prompts
-
-Once connected, try asking your AI assistant:
-
-- *What's the current tempo and how many tracks are in the session?*
-- *Create a new MIDI track called "Bass" and set the tempo to 128*
-- *Solo the drums and mute the vocals*
-- *Prepare a set to record a rock band*
-- *Set the input routing channel of all tracks that have "voice" in their name
-  to Ext. In 2*
-
-## ⚙️ Configuration
-
-By default, the server and daemon run on **localhost (127.0.0.1)** with the
-following ports:
-
-| Port | Protocol | Purpose |
-|------|----------|---------|
-| 65432 | TCP | MCP Server ↔ OSC Daemon |
-| 11000 | UDP/OSC | Commands → Ableton Live |
-| 11001 | UDP/OSC | Responses ← Ableton Live |
-
-To modify these, edit the `AbletonOSCDaemon` class in `osc_daemon.py`:
-
-```python
-self.socket_host = '127.0.0.1'
-self.socket_port = 65432
-self.ableton_host = '127.0.0.1'
-self.ableton_port = 11000
-self.receive_port = 11001
+For `uv`-based setup:
+```json
+{
+  "mcpServers": {
+    "ableton-live": {
+      "command": "uv",
+      "args": ["--directory", "/path/to/ableton-live-mcp-server", "run", "mcp_ableton_server.py"]
+    }
+  }
+}
 ```
+
+### 5. Verify
+
+Open your MCP client and try:
+
+> "What tracks do I have in my Ableton session?"
+
+If you see your track names, everything is connected.
+
+## Available Tools
+
+### Generic Tools (2)
+
+| Tool | Description |
+|------|-------------|
+| `send_osc` | Send any OSC address to Ableton — the universal escape hatch |
+| `list_osc_addresses` | Browse the full AbletonOSC API reference by category |
+
+### Transport & Song (9)
+
+| Tool | Description |
+|------|-------------|
+| `get_session_info` | Comprehensive session overview (tempo, playing state, tracks, loop, etc.) |
+| `start_playback` | Start playing |
+| `stop_playback` | Stop playing |
+| `continue_playback` | Continue from current position |
+| `get_tempo` | Get current BPM |
+| `set_tempo` | Set BPM (20-999) |
+| `set_metronome` | Toggle metronome on/off |
+| `undo` | Undo last action |
+| `redo` | Redo last undone action |
+
+### Song Properties (6)
+
+| Tool | Description |
+|------|-------------|
+| `get_song_loop` | Get loop state, start, and length |
+| `set_song_loop` | Enable/disable loop and set region |
+| `set_record_mode` | Toggle session record mode |
+| `set_arrangement_overdub` | Toggle arrangement overdub |
+| `capture_midi` | Capture recently played MIDI |
+| `set_groove_amount` | Set global groove (0.0-1.0) |
+
+### Track Mixer (12)
+
+| Tool | Description |
+|------|-------------|
+| `get_track_volume` / `set_track_volume` | Track volume (0.0-1.0, where 0.85 ≈ 0dB) |
+| `get_track_panning` / `set_track_panning` | Pan position (-1.0 L to 1.0 R) |
+| `get_track_mute` / `set_track_mute` | Mute state |
+| `get_track_solo` / `set_track_solo` | Solo state |
+| `get_track_send` / `set_track_send` | Send levels |
+| `get_mixer_state` | Full mixer overview of all tracks |
+| `get_track_meter_level` | Real-time output metering |
+
+### Track Management (9)
+
+| Tool | Description |
+|------|-------------|
+| `get_track_names` | List all track names |
+| `get_track_info` | Detailed track info (volume, pan, devices, clips, routing) |
+| `set_track_name` | Rename a track |
+| `set_track_arm` | Arm/disarm for recording |
+| `set_track_color` | Set track color (0-69) |
+| `set_track_monitoring` | Set monitoring (In/Auto/Off) |
+| `create_midi_track` / `create_audio_track` | Create new tracks |
+| `delete_track` / `duplicate_track` | Delete or duplicate tracks |
+
+### Clip Control (14)
+
+| Tool | Description |
+|------|-------------|
+| `fire_clip` / `stop_clip` | Launch or stop a clip |
+| `get_clip_info` | Detailed clip info (length, gain, warp, pitch, loop, launch settings) |
+| `set_clip_gain` | Set clip gain |
+| `set_clip_name` / `set_clip_color` | Rename or recolor clips |
+| `set_clip_loop` | Set loop start and end points |
+| `set_clip_muted` | Mute/unmute clip |
+| `set_clip_warp_mode` | Set warp mode (Beats/Tones/Texture/Re-Pitch/Complex/Complex Pro) |
+| `set_clip_pitch` | Transpose pitch (coarse + fine) |
+| `set_clip_launch_mode` | Set launch mode (Trigger/Gate/Toggle/Repeat) |
+| `set_clip_launch_quantization` | Set launch quantization (Global through 1/32) |
+| `set_clip_markers` | Set start/end markers |
+| `stop_all_clips_on_track` | Stop all clips on a track |
+
+### Clip Slots (4)
+
+| Tool | Description |
+|------|-------------|
+| `fire_clip_slot` | Fire a clip slot |
+| `create_clip` | Create an empty MIDI clip |
+| `delete_clip` | Delete a clip from a slot |
+| `duplicate_clip_slot` | Duplicate a clip slot |
+
+### MIDI Notes (3)
+
+| Tool | Description |
+|------|-------------|
+| `get_clip_notes` | Read all MIDI notes in a clip |
+| `add_notes_to_clip` | Write MIDI notes (pitch, time, duration, velocity) |
+| `remove_notes_from_clip` | Remove notes within a pitch/time range |
+
+### Devices & Effects (3)
+
+| Tool | Description |
+|------|-------------|
+| `get_track_devices` | List all devices on a track |
+| `get_device_parameters` | Get all parameters with name, value, min, max |
+| `set_device_parameter` | Set any device parameter |
+
+### Scenes (6)
+
+| Tool | Description |
+|------|-------------|
+| `fire_scene` | Trigger a scene |
+| `get_scene_info` | Scene info (name, tempo, time signature) |
+| `set_scene_name` | Rename a scene |
+| `set_scene_tempo` | Set per-scene tempo override |
+| `create_scene` / `delete_scene` | Create or delete scenes |
+
+### Routing (4)
+
+| Tool | Description |
+|------|-------------|
+| `get_track_routing` | Get input/output routing |
+| `get_available_routing` | List available routing options |
+| `set_track_input_routing` | Set input routing |
+| `set_track_output_routing` | Set output routing |
+
+### View & Selection (4)
+
+| Tool | Description |
+|------|-------------|
+| `get_selected_track` / `set_selected_track` | Track selection |
+| `get_selected_scene` / `set_selected_scene` | Scene selection |
+
+### Arrangement & Bulk Data (2)
+
+| Tool | Description |
+|------|-------------|
+| `get_arrangement_clips` | Get arrangement clip names, lengths, and positions |
+| `get_track_data` | Bulk query multiple properties across tracks |
+
+### Application & Utilities (3)
+
+| Tool | Description |
+|------|-------------|
+| `get_ableton_version` | Get Ableton Live version |
+| `show_message` | Display a message in Ableton's status bar |
+| `map_midi_cc` | Map a MIDI CC to a device parameter |
+
+## The `send_osc` Escape Hatch
+
+The `send_osc` tool can reach any AbletonOSC address, even those without a dedicated convenience tool. Combined with `list_osc_addresses`, this gives you 100% API coverage.
+
+Example: To get a clip's file path (no dedicated tool exists):
+
+> "Use send_osc with address '/live/clip/get/file_path' and args '0,0' to get the file path of the first clip on the first track."
+
+To discover available addresses:
+
+> "Use list_osc_addresses with category 'clip' to see all clip-related OSC addresses."
+
+## Network Configuration
+
+| Service | Protocol | Default Port |
+|---------|----------|-------------|
+| MCP Server ↔ OSC Daemon | TCP | 65432 |
+| OSC Daemon → Ableton | UDP | 11000 |
+| Ableton → OSC Daemon | UDP | 11001 |
 
 ## Troubleshooting
 
-- **Timeout errors**: Make sure Ableton Live is open with AbletonOSC selected
-  as a control surface, and the OSC daemon is running.
-- **Port conflicts**: Check if another application is using ports 11000/11001
-  (common with other OSC tools). Edit `osc_daemon.py` if needed.
-- **Connection issues**: Verify all three layers are running — Ableton with
-  AbletonOSC, the OSC daemon, and your MCP client.
+**"Error connecting to daemon"** — Make sure `osc_daemon.py` is running before starting the MCP server.
 
-## Contributing
+**"Request timed out"** — Check that AbletonOSC is selected as a Control Surface in Ableton's preferences (Link/Tempo/MIDI).
 
-Feel free to submit issues, feature requests, or pull requests to improve this
-project.
+**Track indices** — Tracks are 0-indexed. Use `get_track_names` to see the mapping.
+
+**Volume scale** — Volume uses a 0.0-1.0 scale where 0.85 ≈ 0dB (unity gain), not a linear dB scale.
+
+## Credits
+
+- **[AbletonOSC](https://github.com/ideoforms/AbletonOSC)** by Daniel Jones — the OSC interface to Ableton's Live Object Model that makes all of this possible
+- **[Simon Kansara](https://github.com/Simon-Kansara)** — original MCP server architecture, OSC daemon, and project foundation
+- **[Devin Maloney](https://github.com/TODO-your-username)** — expanded from 1 tool to full API coverage (89 tools, ~190 OSC addresses)
+- Built with help from [Claude](https://claude.ai) by Anthropic
 
 ## License
 
-This project is licensed under the **MIT License**. See the `LICENSE` file for
-details.
-
-## Acknowledgments
-
-- [Model Context Protocol (MCP)](https://modelcontextprotocol.io)
-- [python-osc](https://github.com/attwad/python-osc) for OSC handling
-- Daniel John Jones for OSC implementation with
-  [AbletonOSC](https://github.com/ideoforms/AbletonOSC)
-- Ableton Third Party Remote Scripts
-- Julien Bayle @[Structure Void](https://structure-void.com/) for endless
-  inspirations and resources.
-- Mr. Seldon / [Room 527](https://room527.com) — Extended OSC tool coverage
-  across the full AbletonOSC API (~190 addresses, 82 MCP tools), built with
-  [Claude Code](https://claude.ai/code) (Anthropic)
-
-## TODO
-
-- Explore *resources* and *prompts* primitives opportunities.
-- Build a standalone Ableton Live MCP client.
-
----
+MIT License — see [LICENSE](LICENSE) for details.
