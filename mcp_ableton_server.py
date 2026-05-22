@@ -214,6 +214,15 @@ OSC_REFERENCE = {
             "/live/device/set/parameters/value": {"type": "set", "args": ["track: int", "device: int", "...values: float"], "description": "Set multiple parameter values"},
         }
     },
+    "browser": {
+        "description": "Browser / device loading. Programmatically insert devices and saved racks from any browser category.",
+        "addresses": {
+            "/live/browser/load_device": {"type": "action", "args": ["track: int", "category: str", "name_or_uri: str"], "description": "Load device/rack onto track. Category: instruments | audio_effects | midi_effects | sounds | drums | samples | max_for_live | plugins | packs | user_library | user_folders | current_project | legacy_libraries | clips | colors. Name match is case-insensitive and ignores .adg/.adv/.alc/.ams/.adp/.amxd extensions. uri form: 'query:Synths#Operator'."},
+            "/live/browser/preview": {"type": "action", "args": ["category: str", "name_or_uri: str"], "description": "Audition a browser item (no track load)"},
+            "/live/browser/stop_preview": {"type": "action", "args": [], "description": "Stop active browser preview"},
+            "/live/browser/probe": {"type": "action", "args": [], "description": "Diagnostic — dump browser/rack/.adg surface to abletonosc.log"},
+        }
+    },
     "scene": {
         "description": "Scene control and properties",
         "addresses": {
@@ -2712,6 +2721,158 @@ async def list_midi_outputs() -> str:
         return "\n".join(lines)
     except Exception as e:
         return f"Error listing MIDI outputs: {str(e)}"
+
+
+# =============================================================================
+# Category 16: Browser / Device Loading (GAP-01)
+# =============================================================================
+
+_BROWSER_CATEGORIES = (
+    "instruments", "audio_effects", "midi_effects", "sounds",
+    "drums", "samples", "max_for_live", "plugins", "packs",
+    "user_library", "user_folders", "current_project",
+    "legacy_libraries", "clips", "colors",
+)
+
+_PRESET_EXTS = (".adg", ".adv", ".alc", ".ams", ".adp", ".amxd", ".aupreset")
+
+
+def _norm_device_name(s: str) -> str:
+    """Case-insensitive name comparison key — strips preset extensions
+    so 'In The Shell.adg' and 'In The Shell' match."""
+    s = (s or "").strip().lower()
+    for ext in _PRESET_EXTS:
+        if s.endswith(ext):
+            return s[: -len(ext)]
+    return s
+
+
+@mcp.tool()
+async def insert_device(track_index: int, category: str, name_or_uri: str) -> str:
+    """Load an instrument, effect, or saved rack (.adg) from Ableton's browser onto a track.
+
+    The keystone tool for programmatic device assembly. Once the device is loaded,
+    use set_device_parameter / get_device_parameters / etc. to configure it.
+
+    Live's load_item routes devices to the correct zone of the track's device chain
+    automatically: MIDI effects → before instrument, Instrument → middle,
+    Audio effects → after instrument. You don't need to load them in chain order.
+
+    IMPORTANT — Instrument Rack (.adg) behavior on a track that already has an instrument:
+        Loading an Instrument Rack onto a track whose instrument slot is occupied
+        will REPLACE / WRAP the existing instrument — the rack takes the instrument
+        slot and the prior instrument disappears from the chain. If you want to
+        preserve the existing instrument, load the rack onto a fresh track.
+
+    Args:
+        track_index: Target track (0-based)
+        category: One of: instruments, audio_effects, midi_effects, sounds, drums,
+                  samples, max_for_live, plugins, packs, user_library, user_folders,
+                  current_project, legacy_libraries, clips, colors
+        name_or_uri: Display name (case-insensitive, .adg/.adv/.alc/.ams/.adp/.amxd
+                     extension optional) or exact uri (e.g. "query:Synths#Operator")
+
+    Returns:
+        Confirmation with the read-back device chain, or an error.
+    """
+    try:
+        err = _check_index(track_index=track_index)
+        if err:
+            return err
+        if not name_or_uri or not name_or_uri.strip():
+            return "Error: name_or_uri is required."
+        if category not in _BROWSER_CATEGORIES:
+            return ("Error: unknown category %r. Valid: %s"
+                    % (category, ", ".join(_BROWSER_CATEGORIES)))
+        client = await get_client()
+
+        # Read chain before, to verify the load actually happened
+        before = await _safe_query(client, "/live/track/get/devices/name", [track_index])
+        before_chain = list(before[1:]) if before else []
+
+        # Fire the load
+        result = await client.send_request("send_message", {
+            "address": "/live/browser/load_device",
+            "args": [track_index, category, name_or_uri],
+        })
+        if result.get("status") == "error":
+            return f"Error: {result.get('message', 'Unknown daemon error')}"
+
+        # Live needs a moment to materialize the device
+        await asyncio.sleep(1.5)
+
+        # Verify by reading the chain back
+        after = await _safe_query(client, "/live/track/get/devices/name", [track_index])
+        after_chain = list(after[1:]) if after else []
+
+        # Match by normalized name — accounts for .adg extension stripping by Live
+        norm_target = _norm_device_name(name_or_uri.split("#")[-1] if "#" in name_or_uri else name_or_uri)
+        matched = any(_norm_device_name(d) == norm_target for d in after_chain)
+        delta = len(after_chain) - len(before_chain)
+
+        if matched:
+            return (f"Loaded {name_or_uri!r} ({category}) onto track {track_index}.\n"
+                    f"  before: {before_chain}\n"
+                    f"  after:  {after_chain}")
+        if delta != 0:
+            # Something changed but the name doesn't match — likely .adg-replacement
+            # of an existing instrument, or a different display-name than expected.
+            return (f"Load completed onto track {track_index} but read-back name didn't match.\n"
+                    f"  before: {before_chain}\n"
+                    f"  after:  {after_chain}\n"
+                    f"  (This can happen when an .adg rack replaces a prior instrument.)")
+        return (f"Load may have failed — chain unchanged. Check logs/abletonosc.log.\n"
+                f"  chain: {after_chain}\n"
+                f"  Common causes: name not found in browser.{category}, "
+                f"track type mismatch (instrument on audio track, etc.), or device requires authorization.")
+    except Exception as e:
+        return f"Error inserting device: {str(e)}"
+
+
+@mcp.tool()
+async def preview_device(category: str, name_or_uri: str) -> str:
+    """Audition a browser item without loading it onto a track.
+
+    Useful for hearing a preset before deciding to insert_device. Pair with
+    stop_device_preview to halt playback. Live previews on the system master
+    output (or the cue out, if cue routing is set).
+
+    Args:
+        category: One of the 15 browser categories (see insert_device for the list)
+        name_or_uri: Display name or exact uri
+    """
+    try:
+        if not name_or_uri or not name_or_uri.strip():
+            return "Error: name_or_uri is required."
+        if category not in _BROWSER_CATEGORIES:
+            return ("Error: unknown category %r. Valid: %s"
+                    % (category, ", ".join(_BROWSER_CATEGORIES)))
+        client = await get_client()
+        result = await client.send_request("send_message", {
+            "address": "/live/browser/preview",
+            "args": [category, name_or_uri],
+        })
+        if result.get("status") == "error":
+            return f"Error: {result.get('message', 'Unknown error')}"
+        return f"Previewing {name_or_uri!r} from {category}."
+    except Exception as e:
+        return f"Error previewing: {str(e)}"
+
+
+@mcp.tool()
+async def stop_device_preview() -> str:
+    """Stop the currently-playing browser preview started by preview_device."""
+    try:
+        client = await get_client()
+        result = await client.send_request("send_message", {
+            "address": "/live/browser/stop_preview",
+            "args": [],
+        })
+        if result.get("status") == "error":
+            return f"Error: {result.get('message', 'Unknown error')}"
+        return "Preview stopped."
+    except Exception as e:
+        return f"Error stopping preview: {str(e)}"
 
 
 # =============================================================================
